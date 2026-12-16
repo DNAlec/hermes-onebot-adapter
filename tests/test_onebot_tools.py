@@ -441,10 +441,23 @@ async def test_send_message_rejects_missing_or_conflicting_target():
     set_adapter(adapter)
     handler = _tool_handler("onebot_send_message")
     assert _has_error(await handler({"message_type": "private", "message": []}))
+    assert _has_error(await handler({"message_type": "private", "group_id": "42", "message": []}))
     assert _has_error(await handler({
         "message_type": "group", "group_id": "42", "user_id": "100", "message": [],
     }))
     assert adapter._api_calls == []
+
+
+async def test_send_message_supports_group_temp_session():
+    adapter = MockAdapter(group_id="42", user_id="100")
+    set_adapter(adapter)
+    handler = _tool_handler("onebot_send_message")
+    raw = await handler({"message_type": "private", "group_id": "42", "user_id": "100", "message": []})
+    assert _is_success(raw) is True
+    assert adapter._api_calls[0] == (
+        "send_msg",
+        {"message_type": "private", "group_id": 42, "user_id": 100, "message": []},
+    )
 
 
 async def test_recall_message():

@@ -90,6 +90,7 @@ export interface GroupConfig {
   trigger_keywords: string[] | null;
   keyword_first_only: boolean | null;
   strip_first_mention: boolean | null;
+  bare_mention_enabled: boolean | null;
   custom_prompt: string;
   admins: string[];
   group_user_filter_mode: string;
@@ -120,6 +121,7 @@ export interface Config {
   group_trigger_keywords: string[];
   group_keyword_first_only: boolean;
   group_strip_first_mention: boolean;
+  group_bare_mention_enabled: boolean;
   global_admins: string[];
 
   // ── 私聊设置 ──

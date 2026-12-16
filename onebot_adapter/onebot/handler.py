@@ -138,6 +138,7 @@ class OneBotHandler:
             trigger_keywords=self._config.group_trigger_keywords,
             keyword_first_only=self._config.group_keyword_first_only,
             strip_first_mention=self._config.group_strip_first_mention,
+            bare_mention_enabled=self._config.group_bare_mention_enabled,
             api=self._api,
             config=self._config,
             name_resolver=self._name_resolver,

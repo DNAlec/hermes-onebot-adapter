@@ -126,6 +126,7 @@ class GroupConfig:
     trigger_keywords: list[str] | None = None  # None=跟随全局，[] = 强制禁用关键词
     keyword_first_only: bool | None = None   # None=跟随全局，True=关键词须在开头
     strip_first_mention: bool | None = None  # None=跟随全局，True=移除首@bot段
+    bare_mention_enabled: bool | None = None  # None=跟随全局，True=裸@bot映射为系统消息
     custom_prompt: str = ""                   # 空=用全局 global_channel_prompt(WebUI 保存时物化写入 Hermes config.yaml)
     admins: list[str] = field(default_factory=list)
     # ── 群成员准入（黑名单/白名单）──
@@ -189,6 +190,7 @@ class AdapterConfig:
     group_trigger_keywords: list[str] = field(default_factory=list)  # 关键词触发，空=不启用
     group_keyword_first_only: bool = False       # True=关键词须出现在文本开头
     group_strip_first_mention: bool = True       # True=消息以@bot开头时移除该段(非首@bot保留)
+    group_bare_mention_enabled: bool = True      # True=仅@bot无其他内容时映射为[系统: @了你]
     global_admins: list[str] = field(default_factory=list)
 
     # ── 私聊设置 ──
@@ -392,6 +394,12 @@ class AdapterConfig:
         if gc.strip_first_mention is not None:
             return gc.strip_first_mention
         return self.group_strip_first_mention
+
+    def resolve_bare_mention_enabled(self, group_id: str) -> bool:
+        gc = self.get_group_config(group_id)
+        if gc.bare_mention_enabled is not None:
+            return gc.bare_mention_enabled
+        return self.group_bare_mention_enabled
 
     def resolve_message_show_group_id(self, group_id: str) -> bool:
         gc = self.get_group_config(group_id)
@@ -697,6 +705,8 @@ def _validate_path_allowlists(cfg: AdapterConfig, errors: list[str]) -> None:
 
 
 def _validate_security_and_delivery(cfg: AdapterConfig, errors: list[str]) -> None:
+    if not isinstance(cfg.group_bare_mention_enabled, bool):
+        errors.append("group_bare_mention_enabled must be bool")
     if not isinstance(cfg.bot_blacklist_enabled, bool):
         errors.append("bot_blacklist_enabled must be bool")
     if not isinstance(cfg.bot_blacklist_max_duration_seconds, int) \
@@ -751,6 +761,7 @@ def _validate_group(cfg: AdapterConfig, gid: str, gc: GroupConfig, errors: list[
         "mention_first_only",
         "keyword_first_only",
         "strip_first_mention",
+        "bare_mention_enabled",
         "reaction_emoji_enabled",
         "command_filter_enabled",
         "command_filter_unknown",
@@ -865,6 +876,9 @@ def _inject_comments(d: dict[str, Any]) -> dict[str, Any]:
         "usage_stats_enabled": "用量统计开关;关闭后停止新增记录,已有历史仍可查询",
         "usage_stats_retention_days": "用量统计保留天数(默认365),过期记录自动清理",
         "groups": "群组配置,key为群号字符串,value为群配置对象;子字段require_mention等为null时跟随全局",
+        "group_bare_mention_enabled": (
+            "群聊裸 @bot 开关(默认开启);开启后仅 @bot 无其他内容时映射为 [系统: @了你] 转发给 agent"
+        ),
         "reaction_emoji_enabled": "消息送达 Hermes 后在原消息贴表情回应;群配置可单独覆盖",
         "reaction_emoji_id": "贴表情回应使用的表情ID(默认 124),QQ 表情编号",
         "file_upload_timeout": "群/私聊/闪传文件上传等待 NapCat 响应的超时秒数(30-600,默认600);"

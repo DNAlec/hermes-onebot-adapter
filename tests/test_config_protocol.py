@@ -688,3 +688,34 @@ def test_config_group_config_roundtrip_notify_fields():
     gc2 = GroupConfig.from_dict(d)
     assert gc2.notify_poke_enabled is True
     assert gc2.notify_member_change_enabled is False
+
+
+def test_config_bare_mention_validation_and_roundtrip():
+    """group_bare_mention_enabled / bare_mention_enabled 默认值、校验与往返。"""
+    from onebot_adapter.config import GroupConfig
+
+    default_cfg = AdapterConfig(onebot_ws_token="t", hermes_ws_token="t")
+    assert default_cfg.group_bare_mention_enabled is True
+    assert GroupConfig(group_id="42").bare_mention_enabled is None
+    assert default_cfg.validate() == []
+
+    bad_global = AdapterConfig(
+        onebot_ws_token="t", hermes_ws_token="t",
+        group_bare_mention_enabled="yes",  # type: ignore[arg-type]
+    )
+    assert any("group_bare_mention_enabled must be bool" in e for e in bad_global.validate())
+
+    bad_group = AdapterConfig(
+        onebot_ws_token="t", hermes_ws_token="t",
+        groups={"42": {"group_id": "42", "bare_mention_enabled": "yes"}},
+    )
+    assert any("bare_mention_enabled must be bool or null" in e for e in bad_group.validate())
+
+    gc = GroupConfig(group_id="42", bare_mention_enabled=True)
+    d = gc.to_dict()
+    assert d["bare_mention_enabled"] is True
+    assert GroupConfig.from_dict(d).bare_mention_enabled is True
+    assert AdapterConfig(
+        onebot_ws_token="t", hermes_ws_token="t",
+        groups={"42": {"group_id": "42", "bare_mention_enabled": None}},
+    ).validate() == []

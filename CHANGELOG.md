@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-17
+
+### 新增
+- 群聊裸 `@bot` 系统消息映射（`group_bare_mention_enabled`，**默认开启**；单群 `bare_mention_enabled` 可覆盖）：群消息仅含首 `@bot` 而无其他正文或媒体（含尾随空白、「引用消息 + 裸 `@bot`」）时，不再按空消息静默丢弃，而是保留标准群聊前缀、`real_seq`、管理员标识、引用上下文（`reply_to_text`）及贴表情回应，将正文渲染为 `[系统: @了你]` 转发给 agent（`is_system_notice=False`，正常参与 Hermes 文本去抖）；免 `@` 群中不含 `@bot` 的空消息（如纯不支持的原生表情）仍按 `empty` 丢弃。WebUI「聊天配置」全局与单群编辑弹窗均可开关
+- 群临时会话目标支持：`onebot_send_message`、`onebot_send_forward_msg`、`onebot_upload_file` 在 `message_type="private"` 时支持同时传入 `group_id` 与 `user_id`（仅传 `group_id` 仍拒绝），用于无需好友关系的群临时会话
+
+### 修复
+- 前端锁文件安全更新：升级间接依赖 `follow-redirects` 修复 `npm audit` 高危告警（`GHSA-mrwp-f3q8-3g9p`）
+
+### 升级说明
+- 裸 `@bot` 映射默认开启；如需恢复旧版「纯 `@bot` 静默忽略」行为，可在 WebUI「聊天配置 → 全局群聊设置」取消勾选「裸 @bot 映射为系统消息」（或按群单独禁用）
+- 如需使用群临时会话工具参数（`message_type="private"` + `group_id` + `user_id`），升级后需重装随包 Hermes 插件并重启 Hermes 网关；仅使用裸 `@bot` 映射功能则只需升级并重启适配器服务
+
+### 文档
+- `docs/api.md`、`docs/chat.md` 补充 `group_bare_mention_enabled` / `bare_mention_enabled` 字段与行为说明
+
 ## [1.9.0] - 2026-10-23
 
 ### 新增

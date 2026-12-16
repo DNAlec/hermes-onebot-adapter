@@ -51,6 +51,9 @@ function ensureOutboundFilterFields() {
   if (typeof cfg.value.outbound_filter_enabled !== "boolean") {
     cfg.value.outbound_filter_enabled = false;
   }
+  if (typeof cfg.value.group_bare_mention_enabled !== "boolean") {
+    cfg.value.group_bare_mention_enabled = true;
+  }
   if (!cfg.value.dm_policy) {
     cfg.value.dm_policy = "deny";
   }
@@ -171,6 +174,7 @@ async function saveGlobal() {
       group_trigger_keywords: c.group_trigger_keywords,
       group_keyword_first_only: c.group_keyword_first_only,
       group_strip_first_mention: c.group_strip_first_mention,
+      group_bare_mention_enabled: c.group_bare_mention_enabled,
       global_admins: c.global_admins,
       dm_policy: c.dm_policy,
       dm_whitelist: c.dm_whitelist,
@@ -238,6 +242,7 @@ function addGroup() {
   editingGroup.value = {
     group_id: "", name: "", enabled: true, require_mention: null,
     mention_first_only: null, trigger_keywords: null, keyword_first_only: null, strip_first_mention: null,
+    bare_mention_enabled: null,
     custom_prompt: "", admins: [],
     group_user_filter_mode: "blacklist", group_user_list: [],
     message_show_group_id: null,
@@ -261,6 +266,7 @@ function editGroup(g: GroupConfig) {
     trigger_keywords: g.trigger_keywords ?? null,
     keyword_first_only: g.keyword_first_only ?? null,
     strip_first_mention: g.strip_first_mention ?? null,
+    bare_mention_enabled: g.bare_mention_enabled ?? null,
     message_show_group_id: g.message_show_group_id ?? null,
     reaction_emoji_enabled: g.reaction_emoji_enabled ?? null,
     command_filter_enabled: g.command_filter_enabled ?? null,
@@ -507,6 +513,10 @@ function resetHint() {
         <label>
           <input type="checkbox" v-model="cfg.group_strip_first_mention" />
           <span>移除首 @bot 段（消息以 @bot 开头时去掉该段；非首 @bot 始终保留以保证消息完整）</span>
+        </label>
+        <label class="checkbox-row full">
+          <input type="checkbox" v-model="cfg.group_bare_mention_enabled" />
+          <span>裸 @bot 映射为系统消息（仅 @bot 无其他正文/媒体时映射为 <code>[系统: @了你]</code>，关闭则按空消息忽略）</span>
         </label>
         <label class="full">
           触发关键词（回车添加，空=不启用）
@@ -1038,6 +1048,15 @@ function resetHint() {
         <span class="hint" v-if="editingGroup.strip_first_mention === false">
           ⚠️ 关闭后保留首 @bot 段, 此时 @bot /指令 将无法被识别
         </span>
+
+        <label>
+          裸 @bot 映射为系统消息
+          <select v-model="editingGroup.bare_mention_enabled">
+            <option :value="null">跟随全局</option>
+            <option :value="true">启用（映射为 [系统: @了你]）</option>
+            <option :value="false">禁用（按空消息忽略）</option>
+          </select>
+        </label>
 
         <label>
           群专属提示词（空=用全局提示词）

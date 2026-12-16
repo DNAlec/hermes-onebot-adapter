@@ -1366,3 +1366,205 @@ async def test_notice_poke_with_name_resolver():
     assert "Alice" in event.text
     assert "100" in event.text
     assert event.chat_name == "42(测试群)"
+
+
+# ── Bare @bot mention mapping ───────────────────────────────────────────
+
+
+async def test_bare_mention_dropped_when_disabled():
+    """关闭 bare_mention_enabled 时，裸 @bot 与 @bot+空白 仍以 reason='empty' 静默丢弃。"""
+    for segs in (
+        [{"type": "at", "data": {"qq": "999"}}],
+        [{"type": "at", "data": {"qq": "999"}}, {"type": "text", "data": {"text": "   "}}],
+    ):
+        result = await parser.parse_event(
+            _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100),
+            self_id="999",
+            group_require_mention=True,
+            bare_mention_enabled=False,
+        )
+        assert_dropped(result, "empty")
+
+
+async def test_bare_mention_mapped_by_default():
+    """默认开启时，裸 @bot 与 @bot+空白 映射为标准群前缀 + [系统: @了你]，保留 message_id 且不跳过防抖。"""
+    for segs in (
+        [{"type": "at", "data": {"qq": "999"}}],
+        [{"type": "at", "data": {"qq": "999"}}, {"type": "text", "data": {"text": "   "}}],
+    ):
+        result = await parser.parse_event(
+            _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100, message_id=77),
+            self_id="999",
+            group_require_mention=True,
+        )
+        assert result is not None
+        assert not isinstance(result, (DroppedEvent, FilteredEvent))
+        assert result.text == "[Tester(100)#77]: [系统: @了你]"
+        assert result.message_id == "77"
+        assert result.is_system_notice is False
+        assert result.rate_limit_eligible is True
+
+
+async def test_bare_mention_preserves_admin_real_seq_and_group_header():
+    """裸 @bot 映射复用 _decorate_group_text，保留管理员标识、real_seq 与群号头。"""
+    from onebot_adapter.config import AdapterConfig
+
+    cfg = AdapterConfig(
+        group_bare_mention_enabled=True,
+        global_admins=["100"],
+        message_show_group_id=True,
+    )
+    resolver = _mock_name_resolver(group_names={"42": "测试群"})
+    segs = [{"type": "at", "data": {"qq": "999"}}]
+    ev = _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100)
+    ev["real_seq"] = "108"
+    result = await parser.parse_event(
+        ev,
+        self_id="999",
+        group_require_mention=True,
+        config=cfg,
+        name_resolver=resolver,
+    )
+    assert result is not None
+    assert not isinstance(result, (DroppedEvent, FilteredEvent))
+    assert result.text == "[群:42(测试群)]\n[Tester(100)(管理员)#108]: [系统: @了你]"
+    assert result.real_seq == "108"
+
+
+async def test_bare_mention_with_reply_context():
+    """引用消息 + 裸 @bot 在开启后保留 reply_to_message_id 与 reply_to_text。"""
+    mock_api = MagicMock()
+    mock_api.get_msg = AsyncMock(return_value={
+        "sender": {"card": "Quoter", "user_id": 200},
+        "message": [{"type": "text", "data": {"text": "quoted text"}}],
+    })
+    segs = [
+        {"type": "reply", "data": {"id": 55}},
+        {"type": "at", "data": {"qq": "999"}},
+        {"type": "text", "data": {"text": " "}},
+    ]
+    result = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100),
+        self_id="999",
+        group_require_mention=True,
+        bare_mention_enabled=True,
+        api=mock_api,
+    )
+    assert result is not None
+    assert not isinstance(result, (DroppedEvent, FilteredEvent))
+    assert result.reply_to_message_id == "55"
+    assert result.reply_to_text == "[Quoter(200)]: quoted text"
+    assert result.text == "[Tester(100)#1]: [系统: @了你]"
+
+
+async def test_bare_mention_does_not_affect_non_mention_empty_messages():
+    """免@群中无 @bot 的空消息（如纯不支持表情或纯空白）仍按 empty 丢弃。"""
+    for segs in (
+        [{"type": "face", "data": {"id": "14"}}],
+        [{"type": "text", "data": {"text": "   "}}],
+    ):
+        result = await parser.parse_event(
+            _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100),
+            self_id="999",
+            group_require_mention=False,
+            bare_mention_enabled=True,
+        )
+        assert_dropped(result, "empty")
+
+
+async def test_bare_mention_not_triggered_when_media_or_second_at_present():
+    """@bot 配图片或 @bot @bot 有实际内容，走正常渲染而不是 [系统: @了你]。"""
+    resolver = _mock_name_resolver({"99999": "BotNick"})
+
+    img_segs = [
+        {"type": "at", "data": {"qq": "99999"}},
+        {"type": "image", "data": {"url": "http://x/a.png"}},
+    ]
+    img_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=img_segs, user_id=100),
+        self_id="99999",
+        group_require_mention=True,
+        bare_mention_enabled=True,
+    )
+    assert img_res is not None
+    assert not isinstance(img_res, (DroppedEvent, FilteredEvent))
+    assert img_res.text == "[Tester(100)#1]: [图1]"
+
+    double_at_segs = [
+        {"type": "at", "data": {"qq": "99999"}},
+        {"type": "at", "data": {"qq": "99999"}},
+    ]
+    at_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=double_at_segs, user_id=100),
+        self_id="99999",
+        group_require_mention=True,
+        bare_mention_enabled=True,
+        name_resolver=resolver,
+    )
+    assert at_res is not None
+    assert not isinstance(at_res, (DroppedEvent, FilteredEvent))
+    assert at_res.text == "[Tester(100)#1]: @99999(BotNick)"
+
+
+async def test_bare_mention_with_strip_first_mention_disabled():
+    """strip_first_mention=False 时：裸 @bot 映射为 [系统: @了你]，带正文的消息仍保留首 @bot。"""
+    resolver = _mock_name_resolver({"99999": "BotNick"})
+
+    bare_segs = [{"type": "at", "data": {"qq": "99999"}}]
+    bare_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=bare_segs, user_id=100),
+        self_id="99999",
+        group_require_mention=True,
+        strip_first_mention=False,
+        bare_mention_enabled=True,
+        name_resolver=resolver,
+    )
+    assert bare_res is not None
+    assert not isinstance(bare_res, (DroppedEvent, FilteredEvent))
+    assert bare_res.text == "[Tester(100)#1]: [系统: @了你]"
+
+    msg_segs = [
+        {"type": "at", "data": {"qq": "99999"}},
+        {"type": "text", "data": {"text": " hi"}},
+    ]
+    msg_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=msg_segs, user_id=100),
+        self_id="99999",
+        group_require_mention=True,
+        strip_first_mention=False,
+        bare_mention_enabled=True,
+        name_resolver=resolver,
+    )
+    assert msg_res is not None
+    assert not isinstance(msg_res, (DroppedEvent, FilteredEvent))
+    assert msg_res.text == "[Tester(100)#1]: @99999(BotNick) hi"
+
+
+async def test_bare_mention_per_group_override():
+    """单群 bare_mention_enabled 覆盖全局设置。"""
+    from onebot_adapter.config import AdapterConfig, GroupConfig
+
+    cfg = AdapterConfig(
+        group_bare_mention_enabled=False,
+        message_show_group_id=False,
+        groups={"42": GroupConfig(group_id="42", bare_mention_enabled=True).to_dict()},
+    )
+    segs = [{"type": "at", "data": {"qq": "999"}}]
+
+    enabled_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=42, segments=segs, user_id=100),
+        self_id="999",
+        group_require_mention=True,
+        config=cfg,
+    )
+    assert enabled_res is not None
+    assert not isinstance(enabled_res, (DroppedEvent, FilteredEvent))
+    assert enabled_res.text == "[Tester(100)#1]: [系统: @了你]"
+
+    disabled_res = await parser.parse_event(
+        _msg_event("", message_type="group", group_id=99, segments=segs, user_id=100),
+        self_id="999",
+        group_require_mention=True,
+        config=cfg,
+    )
+    assert_dropped(disabled_res, "empty")

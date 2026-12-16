@@ -168,8 +168,11 @@ def _resolve_message_target(args: dict) -> tuple[str, dict[str, int]]:
             raise ValueError("无法确定群聊目标:需要 group_id 或当前群聊上下文")
         return message_type, {"group_id": int(group_id)}
     if message_type == "private":
+        # group_id + user_id 同时给出 → 群临时会话（临时消息），无需好友关系
         if group_id:
-            raise ValueError("message_type=private 时不能提供 group_id")
+            if not user_id:
+                raise ValueError("message_type=private 且提供 group_id 时必须同时提供 user_id")
+            return message_type, {"user_id": int(user_id), "group_id": int(group_id)}
         # A group sender's user_id is not an implicit private-message target.
         if not user_id and not _current_group_id():
             user_id = _current_user_id()
@@ -1318,7 +1321,7 @@ _TOOLS: list[tuple[str, Callable, dict]] = [
         '或 @ 人 [{"type":"at","data":{"qq":"123456"}},{"type":"text","data":{"text":" 你好"}}]。',
         {
             "message_type": _str("'group' 或 'private'"),
-            "group_id": _str("群号(message_type=group时必填)"),
+            "group_id": _str("群号(message_type=group时必填;message_type=private时与user_id同传可发群临时会话)"),
             "user_id": _str("QQ号(message_type=private时必填)"),
             "message": _array("OneBot 11消息段数组"),
         },
@@ -1337,7 +1340,7 @@ _TOOLS: list[tuple[str, Callable, dict]] = [
         "返回 message_id 和 res_id。",
         {
             "message_type": _str("'group' 或 'private'"),
-            "group_id": _str("群号(message_type=group时必填)"),
+            "group_id": _str("群号(message_type=group时必填;message_type=private时与user_id同传可发群临时会话)"),
             "user_id": _str("QQ号(message_type=private时必填)"),
             "messages": _array("合并转发 node 消息段数组"),
         },
@@ -1460,7 +1463,7 @@ _TOOLS: list[tuple[str, Callable, dict]] = [
         "上传群文件或私聊文件。目标 ID 省略时只会继承同类型的当前会话；目标类型冲突时会拒绝调用。",
         {
             "message_type": _str("'group' 或 'private'"),
-            "group_id": _int("群号(message_type=group时必填)"),
+            "group_id": _int("群号(message_type=group时必填;message_type=private时与user_id同传可发群临时会话)"),
             "user_id": _int("QQ号(message_type=private时必填)"),
             "file": _str("允许目录内的绝对路径或 http(s) URL"),
             "name": _str("显示文件名(可选)"),

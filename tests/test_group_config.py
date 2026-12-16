@@ -223,6 +223,28 @@ def test_resolve_strip_first_mention_group_override():
     assert cfg.resolve_strip_first_mention("42") is True
 
 
+def test_resolve_bare_mention_enabled():
+    cfg = AdapterConfig(group_bare_mention_enabled=True)
+    assert cfg.resolve_bare_mention_enabled("999") is True
+
+    cfg_override_true = AdapterConfig(
+        group_bare_mention_enabled=False,
+        groups={"42": GroupConfig(group_id="42", bare_mention_enabled=True).to_dict()},
+    )
+    assert cfg_override_true.resolve_bare_mention_enabled("42") is True
+    assert cfg_override_true.resolve_bare_mention_enabled("999") is False
+
+    cfg_override_false = AdapterConfig(
+        group_bare_mention_enabled=True,
+        groups={
+            "42": GroupConfig(group_id="42", bare_mention_enabled=False).to_dict(),
+            "43": GroupConfig(group_id="43", bare_mention_enabled=None).to_dict(),
+        },
+    )
+    assert cfg_override_false.resolve_bare_mention_enabled("42") is False
+    assert cfg_override_false.resolve_bare_mention_enabled("43") is True
+
+
 def test_resolve_reaction_emoji_default_enabled():
     cfg = AdapterConfig()
     assert cfg.resolve_reaction_emoji_enabled("999") is True

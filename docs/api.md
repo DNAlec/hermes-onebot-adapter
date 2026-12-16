@@ -192,6 +192,7 @@ WebUI session 可调用以下 key 管理接口（均不接收请求体）：
   "group_trigger_keywords": [],
   "group_keyword_first_only": false,
   "group_strip_first_mention": true,
+  "group_bare_mention_enabled": true,
   "global_admins": [],
   "dm_policy": "deny",
   "dm_whitelist": [],
@@ -503,6 +504,7 @@ Content-Type: application/json
       "trigger_keywords": null,
       "keyword_first_only": null,
       "strip_first_mention": null,
+      "bare_mention_enabled": null,
       "custom_prompt": "",
       "admins": [],
       "group_user_filter_mode": "blacklist",
@@ -1149,6 +1151,7 @@ Bot 通过 `onebot_get_bot_blacklist` / `onebot_edit_bot_blacklist` 工具写入
 | `group_trigger_keywords` | string[] | `[]` | 群聊关键词触发列表 |
 | `group_keyword_first_only` | bool | `false` | True=关键词须在开头 |
 | `group_strip_first_mention` | bool | `true` | True=消息以@bot开头时移除该段(非首@bot保留) |
+| `group_bare_mention_enabled` | bool | `true` | True=仅 @bot 无其他正文/媒体时映射为 `[系统: @了你]` 转发给 agent，False=按空消息忽略 |
 | `global_admins` | string[] | `[]` | 全局管理员 QQ 号列表 |
 | `dm_policy` | string | `"deny"` | 私聊模式：`allow`（允许私聊）/ `deny`（禁止私聊）/ `friends`（仅限好友）。黑白名单始终生效 |
 | `dm_whitelist` | string[] | `[]` | 常驻私聊白名单：无论模式/是否好友均可私聊，但不能覆盖 bot 动态黑名单 |
@@ -1235,6 +1238,7 @@ Bot 通过 `onebot_get_bot_blacklist` / `onebot_edit_bot_blacklist` 工具写入
 | `trigger_keywords` | string[]\|null | `null` | 关键词列表（`[]`=强制禁用） |
 | `keyword_first_only` | bool\|null | `null` | 关键词须在开头 |
 | `strip_first_mention` | bool\|null | `null` | 移除首 @bot 段 |
+| `bare_mention_enabled` | bool\|null | `null` | 裸 @bot 映射为 `[系统: @了你]`（null=跟随全局） |
 | `custom_prompt` | string | `""` | 群专属提示词（保存时物化写入 Hermes config.yaml；空=用全局提示词） |
 | `admins` | string[] | `[]` | 群管理员 QQ 号 |
 | `group_user_filter_mode` | string | `"blacklist"` | 用户过滤：`whitelist`/`blacklist` |

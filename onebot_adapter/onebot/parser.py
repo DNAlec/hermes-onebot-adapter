@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 _MAX_FORWARD_DEPTH = 4
 
 _AT_PATTERN = re.compile(r"@(\d{5,11})")
+_BARE_MENTION_TEXT = "[系统: @了你]"
 
 
 def _format_sender_prefix(
@@ -92,6 +93,7 @@ class _ParseOptions:
     trigger_keywords: list[str] | None
     keyword_first_only: bool
     strip_first_mention: bool
+    bare_mention_enabled: bool
     is_known_command_fn: Callable[[str], bool] | None
     canonical_command_name_fn: Callable[[str], str] | None
     media_delivery_mode: str
@@ -112,6 +114,8 @@ class _MessageState:
     chat_name: str
     group_name: str
     raw_segments: list[dict]
+    bare_mention_enabled: bool = False
+    had_leading_bot_mention: bool = False
 
 
 # ── Placeholder rendering ────────────────────────────────────────────────
@@ -357,6 +361,7 @@ async def parse_event(
     trigger_keywords: list[str] | None = None,
     keyword_first_only: bool = False,
     strip_first_mention: bool = True,
+    bare_mention_enabled: bool = True,
     is_known_command_fn: Callable[[str], bool] | None = None,
     canonical_command_name_fn: Callable[[str], str] | None = None,
     media_delivery_mode: str = MEDIA_DELIVERY_CACHE,
@@ -389,7 +394,7 @@ async def parse_event(
 
     When *config* is provided, the per-group trigger settings
     (*group_require_mention*, *mention_first_only*, *trigger_keywords*,
-    *keyword_first_only*, *strip_first_mention*) and *media_delivery_mode*
+    *keyword_first_only*, *strip_first_mention*, *bare_mention_enabled*) and *media_delivery_mode*
     are **overridden** by the config's resolved values — the standalone
     keyword arguments are only used when *config* is ``None`` (e.g. in tests).
     The config also applies group allowlist/blocklist, session-mode chat_id,
@@ -430,6 +435,7 @@ async def parse_event(
         trigger_keywords=trigger_keywords,
         keyword_first_only=keyword_first_only,
         strip_first_mention=strip_first_mention,
+        bare_mention_enabled=bare_mention_enabled,
         is_known_command_fn=is_known_command_fn,
         canonical_command_name_fn=canonical_command_name_fn,
         media_delivery_mode=media_delivery_mode,
@@ -519,6 +525,7 @@ async def _prepare_message_state(
             return blocked
     raw_segments: list[dict] = event.get("message", []) or []
     strip_mention = options.strip_first_mention
+    bare_mention = options.bare_mention_enabled
     if is_group:
         # Group off is not leftover traffic: check enabled before trigger so a
         # disabled group never cascades, regardless of @/keyword settings.
@@ -527,7 +534,7 @@ async def _prepare_message_state(
                 "user_filter", event, is_group=is_group, sender_id=sender_id,
                 sender_name=sender_name, group_id=group_id,
             )
-        require_mention, mention_first, keywords, keyword_first, strip_mention = _trigger_settings(
+        require_mention, mention_first, keywords, keyword_first, strip_mention, bare_mention = _trigger_settings(
             options, group_id,
         )
         if not _passes_group_trigger(
@@ -555,8 +562,14 @@ async def _prepare_message_state(
         is_global_admin = sender_id in config.global_admins
         mode = config.media_delivery_mode
     command_name = _extract_command_name(raw_segments, options.self_id)
-    if is_group and options.self_id and (strip_mention or command_name):
-        raw_segments = seg.strip_first_bot_mention(raw_segments, options.self_id)
+    had_leading_bot_mention = False
+    if is_group and options.self_id:
+        stripped_segments = seg.strip_first_bot_mention(raw_segments, options.self_id)
+        had_leading_bot_mention = len(stripped_segments) < len(raw_segments)
+        if had_leading_bot_mention and (
+            strip_mention or command_name or (bare_mention and _is_empty_after_strip(stripped_segments))
+        ):
+            raw_segments = stripped_segments
 
     group_name = ""
     if is_group and options.name_resolver is not None:
@@ -575,7 +588,17 @@ async def _prepare_message_state(
         chat_name=chat_name,
         group_name=group_name,
         raw_segments=raw_segments,
+        bare_mention_enabled=bare_mention,
+        had_leading_bot_mention=had_leading_bot_mention,
     )
+
+
+def _is_empty_after_strip(segments: list[dict]) -> bool:
+    """Return True when segments have no forward, text, @, or media content."""
+    if seg.extract_forward_id(segments) is not None or seg.extract_forward_content(segments) is not None:
+        return False
+    text, _ = seg.extract_text_with_placeholders(segments)
+    return text == ""
 
 
 async def _lookup_dm_reject_reason(
@@ -641,7 +664,7 @@ async def _dm_admission_block(
 
 def _trigger_settings(
     options: _ParseOptions, group_id: str,
-) -> tuple[bool, bool, list[str] | None, bool, bool]:
+) -> tuple[bool, bool, list[str] | None, bool, bool, bool]:
     """Resolve group @/keyword trigger settings without applying user filters."""
     config = options.config
     if config is None:
@@ -651,6 +674,7 @@ def _trigger_settings(
             options.trigger_keywords,
             options.keyword_first_only,
             options.strip_first_mention,
+            options.bare_mention_enabled,
         )
     return (
         config.resolve_require_mention(group_id),
@@ -658,6 +682,7 @@ def _trigger_settings(
         config.resolve_trigger_keywords(group_id),
         config.resolve_keyword_first_only(group_id),
         config.resolve_strip_first_mention(group_id),
+        config.resolve_bare_mention_enabled(group_id),
     )
 
 
@@ -740,7 +765,9 @@ async def _render_message(
             media_items=media_items,
         )
     text = _render_main_segments(state.raw_segments, counter, media_items, state.include_url, forward_text)
-    if options.name_resolver:
+    if not text and state.is_group and state.bare_mention_enabled and state.had_leading_bot_mention:
+        text = _BARE_MENTION_TEXT
+    elif options.name_resolver:
         text = await _resolve_at_mentions(text, state.group_id, options.name_resolver)
     text = _decorate_group_text(text, event, state, options.config)
     return text, reply_to_id, reply_to_text, media_items
